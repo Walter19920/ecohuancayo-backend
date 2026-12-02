@@ -5,20 +5,6 @@ from typing import Any
 from psycopg import Connection
 
 
-def listar_usuarios_paginado(
-    conn: Connection[Any],
-    busqueda: str,
-    pagina: int,
-    tamanio_pagina: int,
-) -> list[dict[str, Any]]:
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT * FROM fn_listar_usuarios_paginado(%s, %s, %s)",
-            (busqueda, pagina, tamanio_pagina),
-        )
-        return cur.fetchall()
-
-
 def listar_usuarios(conn: Connection[Any]) -> list[dict[str, Any]]:
     """Obtiene todos los usuarios desde la función almacenada permitida."""
     with conn.cursor() as cur:

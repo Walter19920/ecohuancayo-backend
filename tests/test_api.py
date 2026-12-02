@@ -248,6 +248,119 @@ def test_listar_usuarios_como_admin(client: TestClient) -> None:
     assert body["total_paginas"] == 1
 
 
+def test_listar_usuarios_ordena_del_mas_reciente_al_mas_antiguo(
+    client: TestClient,
+) -> None:
+    filas = [
+        {
+            "id_usuario": 1,
+            "id_empleado": 10,
+            "nombre_completo": "Usuario Antiguo",
+            "dni": "11111111",
+            "correo": "antiguo@ecohuancayo.pe",
+            "rol": "OPERADOR",
+            "estado": True,
+            "fecha_creacion": datetime(2026, 1, 1, tzinfo=UTC),
+        },
+        {
+            "id_usuario": 3,
+            "id_empleado": 12,
+            "nombre_completo": "Usuario Reciente",
+            "dni": "33333333",
+            "correo": "reciente@ecohuancayo.pe",
+            "rol": "ADMIN",
+            "estado": True,
+            "fecha_creacion": datetime(2026, 3, 1, tzinfo=UTC),
+        },
+        {
+            "id_usuario": 2,
+            "id_empleado": 11,
+            "nombre_completo": "Usuario Medio",
+            "dni": "22222222",
+            "correo": "medio@ecohuancayo.pe",
+            "rol": "SUPERVISOR",
+            "estado": True,
+            "fecha_creacion": datetime(2026, 2, 1, tzinfo=UTC),
+        },
+    ]
+    conn = use_connection([usuario()], filas)
+    token = create_access_token("admin@ecohuancayo.pe")
+
+    respuesta = client.get(
+        "/api/v1/usuarios",
+        params={"pagina": 1, "tamanio_pagina": 2},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 200
+    body = respuesta.json()
+    assert [item["id_usuario"] for item in body["items"]] == [3, 2]
+    assert body["total"] == 3
+    assert body["total_paginas"] == 2
+    assert conn.cursors[1].query == "SELECT * FROM fn_listar_usuarios()"
+
+    conn_pagina_2 = use_connection([usuario()], filas)
+    respuesta_pagina_2 = client.get(
+        "/api/v1/usuarios",
+        params={"pagina": 2, "tamanio_pagina": 2},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta_pagina_2.status_code == 200
+    assert [item["id_usuario"] for item in respuesta_pagina_2.json()["items"]] == [1]
+    assert conn_pagina_2.cursors[1].query == "SELECT * FROM fn_listar_usuarios()"
+
+
+def test_listar_empleados_ordena_del_mas_reciente_al_mas_antiguo(
+    client: TestClient,
+) -> None:
+    filas = [
+        {
+            "id_empleado": 1,
+            "nombres": "Ana",
+            "apellidos": "Antigua",
+            "dni": "11111111",
+            "telefono": "999111111",
+            "id_cargo_actual": 1,
+            "cargo_actual": "Operario",
+            "estado": True,
+        },
+        {
+            "id_empleado": 3,
+            "nombres": "Carla",
+            "apellidos": "Reciente",
+            "dni": "33333333",
+            "telefono": "999333333",
+            "id_cargo_actual": 2,
+            "cargo_actual": "Operaria",
+            "estado": True,
+        },
+        {
+            "id_empleado": 2,
+            "nombres": "Beto",
+            "apellidos": "Medio",
+            "dni": "22222222",
+            "telefono": "999222222",
+            "id_cargo_actual": 1,
+            "cargo_actual": "Operario",
+            "estado": True,
+        },
+    ]
+    conn = use_connection(filas)
+
+    respuesta = client.get(
+        "/api/v1/empleados",
+        params={"pagina": 1, "tamanio_pagina": 2},
+    )
+
+    assert respuesta.status_code == 200
+    body = respuesta.json()
+    assert [item["id_empleado"] for item in body["items"]] == [3, 2]
+    assert body["total"] == 3
+    assert body["total_paginas"] == 2
+    assert conn.cursors[0].query == "SELECT * FROM fn_listar_empleados()"
+
+
 def test_listar_catalogos(client: TestClient) -> None:
     catalogos = {
         "distritos": [{"id": 1, "nombre": "Huancayo"}],
