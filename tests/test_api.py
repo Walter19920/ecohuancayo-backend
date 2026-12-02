@@ -996,6 +996,97 @@ def test_registrar_cliente_rechaza_campos_obligatorios_vacios(
     assert conn.commits == 0
 
 
+@pytest.mark.parametrize(
+    "correo, mensaje",
+    [
+        ("", "El correo electrónico es obligatorio."),
+        (None, "El correo electrónico es obligatorio."),
+        ("   ", "El correo electrónico es obligatorio."),
+        ("usuario@gmail.co", "Ingresa un correo electrónico válido."),
+        ("sin-arroba", "Ingresa un correo electrónico válido."),
+        ("usuario@empresa", "Ingresa un correo electrónico válido."),
+        ("usuario@.com", "Ingresa un correo electrónico válido."),
+        ("@empresa.com", "Ingresa un correo electrónico válido."),
+        ("usuario @empresa.com", "Ingresa un correo electrónico válido."),
+    ],
+)
+def test_registrar_cliente_rechaza_correo_invalido(
+    client: TestClient,
+    correo: str | None,
+    mensaje: str,
+) -> None:
+    conn = use_connection([])
+
+    respuesta = client.post(
+        "/api/v1/clientes",
+        json={
+            "razon_social": "Empresa SAC",
+            "ruc": "20123456789",
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": correo,
+            "telefono": "998877665",
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == mensaje
+    assert conn.cursors == []
+    assert conn.commits == 0
+
+
+def test_registrar_cliente_acepta_correo_con_extension_de_dos_letras(
+    client: TestClient,
+) -> None:
+    conn = use_connection([], [], [], [])
+
+    respuesta = client.post(
+        "/api/v1/clientes",
+        json={
+            "razon_social": "Empresa SAC",
+            "ruc": "20123456789",
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": "contacto@andina.pe",
+            "telefono": "998877665",
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert conn.cursors[3].params[3] == "contacto@andina.pe"
+    assert conn.commits == 1
+
+
+@pytest.mark.parametrize(
+    "correo, mensaje",
+    [
+        ("", "El correo electrónico es obligatorio."),
+        (None, "El correo electrónico es obligatorio."),
+        ("usuario@gmail.co", "Ingresa un correo electrónico válido."),
+    ],
+)
+def test_actualizar_cliente_rechaza_correo_invalido(
+    client: TestClient,
+    correo: str | None,
+    mensaje: str,
+) -> None:
+    conn = use_connection([])
+
+    respuesta = client.put(
+        "/api/v1/clientes/5",
+        json={
+            "razon_social": "Empresa SAC",
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": correo,
+            "telefono": "998877665",
+            "estado": True,
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == mensaje
+    assert conn.cursors == []
+    assert conn.commits == 0
+
+
 def test_registrar_cliente_limpia_espacios_y_normaliza_telefono(
     client: TestClient,
 ) -> None:

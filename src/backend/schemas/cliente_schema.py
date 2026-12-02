@@ -31,15 +31,15 @@ class ClienteCreate(BaseModel):
     razon_social: str
     ruc: str
     direccion: str | None = None
-    correo: str | None = None
+    correo: str
     telefono: str | None = None
 
-    @field_validator("razon_social", "ruc", mode="before")
+    @field_validator("razon_social", "ruc", "correo", mode="before")
     @classmethod
     def limpiar_obligatorios(cls, valor: object) -> str:
         return _limpiar_obligatorio(valor)
 
-    @field_validator("direccion", "correo", "telefono", mode="before")
+    @field_validator("direccion", "telefono", mode="before")
     @classmethod
     def limpiar_opcionales(cls, valor: object) -> str | None:
         return _limpiar_opcional(valor)
@@ -48,16 +48,16 @@ class ClienteCreate(BaseModel):
 class ClienteUpdate(BaseModel):
     razon_social: str
     direccion: str | None = None
-    correo: str | None = None
+    correo: str
     telefono: str | None = None
     estado: bool = True
 
-    @field_validator("razon_social", mode="before")
+    @field_validator("razon_social", "correo", mode="before")
     @classmethod
     def limpiar_obligatorios(cls, valor: object) -> str:
         return _limpiar_obligatorio(valor)
 
-    @field_validator("direccion", "correo", "telefono", mode="before")
+    @field_validator("direccion", "telefono", mode="before")
     @classmethod
     def limpiar_opcionales(cls, valor: object) -> str | None:
         return _limpiar_opcional(valor)
