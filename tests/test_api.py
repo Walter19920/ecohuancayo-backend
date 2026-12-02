@@ -826,7 +826,7 @@ def test_registrar_cliente_rechaza_correo_de_usuario(client: TestClient) -> None
 
 
 def test_registrar_cliente_valido(client: TestClient) -> None:
-    conn = use_connection([], [], [])
+    conn = use_connection([], [], [], [])
 
     respuesta = client.post(
         "/api/v1/clientes",
@@ -840,7 +840,14 @@ def test_registrar_cliente_valido(client: TestClient) -> None:
     )
 
     assert respuesta.status_code == 200
-    assert conn.cursors[2].query == "CALL sp_registrar_cliente(%s, %s, %s, %s, %s)"
+    assert conn.cursors[3].query == "CALL sp_registrar_cliente(%s, %s, %s, %s, %s)"
+    assert conn.cursors[3].params == (
+        "Empresa SAC",
+        "20123456789",
+        "Av. Giraldez 123, Huancayo",
+        "nuevo@empresa.com",
+        "998877665",
+    )
     assert conn.commits == 1
 
 
@@ -867,6 +874,175 @@ def test_actualizar_cliente_permite_su_propio_correo(client: TestClient) -> None
         "CALL sp_actualizar_cliente(%s, %s, %s, %s, %s, %s)"
     )
     assert conn.commits == 1
+
+
+@pytest.mark.parametrize(
+    "ruc, mensaje",
+    [
+        ("", "El RUC es obligatorio."),
+        ("2012345678", "El RUC debe tener exactamente 11 dígitos numéricos."),
+        ("2012345678A", "El RUC solo debe contener dígitos."),
+    ],
+)
+def test_registrar_cliente_rechaza_ruc_invalido(
+    client: TestClient,
+    ruc: str,
+    mensaje: str,
+) -> None:
+    conn = use_connection([])
+
+    respuesta = client.post(
+        "/api/v1/clientes",
+        json={
+            "razon_social": "Empresa SAC",
+            "ruc": ruc,
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": "nuevo@empresa.com",
+            "telefono": "998877665",
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == mensaje
+    assert conn.cursors == []
+    assert conn.commits == 0
+
+
+def test_registrar_cliente_rechaza_ruc_duplicado(client: TestClient) -> None:
+    conn = use_connection(
+        [],
+        [],
+        [{"id_cliente": 3, "ruc": "20123456789"}],
+    )
+
+    respuesta = client.post(
+        "/api/v1/clientes",
+        json={
+            "razon_social": "Empresa SAC",
+            "ruc": "20123456789",
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": "nuevo@empresa.com",
+            "telefono": "998877665",
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == (
+        "Ya existe un cliente registrado con ese RUC."
+    )
+    assert conn.cursors[2].query == "SELECT * FROM fn_listar_clientes(%s)"
+    assert conn.cursors[2].params == ("",)
+    assert len(conn.cursors) == 3
+    assert conn.commits == 0
+
+
+@pytest.mark.parametrize(
+    "telefono",
+    ["99887766", "898877665", "99887766a", "998 877 665"],
+)
+def test_registrar_cliente_rechaza_telefono_invalido(
+    client: TestClient,
+    telefono: str,
+) -> None:
+    conn = use_connection([])
+
+    respuesta = client.post(
+        "/api/v1/clientes",
+        json={
+            "razon_social": "Empresa SAC",
+            "ruc": "20123456789",
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": "nuevo@empresa.com",
+            "telefono": telefono,
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == (
+        "El teléfono debe tener 9 dígitos numéricos e iniciar con 9."
+    )
+    assert conn.cursors == []
+    assert conn.commits == 0
+
+
+@pytest.mark.parametrize(
+    "campo, valor, mensaje",
+    [
+        ("razon_social", "   ", "La razón social es obligatoria."),
+        ("direccion", "   ", "La dirección es obligatoria."),
+    ],
+)
+def test_registrar_cliente_rechaza_campos_obligatorios_vacios(
+    client: TestClient,
+    campo: str,
+    valor: str,
+    mensaje: str,
+) -> None:
+    conn = use_connection([])
+    payload = {
+        "razon_social": "Empresa SAC",
+        "ruc": "20123456789",
+        "direccion": "Av. Giraldez 123, Huancayo",
+        "correo": "nuevo@empresa.com",
+        "telefono": "998877665",
+        campo: valor,
+    }
+
+    respuesta = client.post("/api/v1/clientes", json=payload)
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == mensaje
+    assert conn.cursors == []
+    assert conn.commits == 0
+
+
+def test_registrar_cliente_limpia_espacios_y_normaliza_telefono(
+    client: TestClient,
+) -> None:
+    conn = use_connection([], [], [], [])
+
+    respuesta = client.post(
+        "/api/v1/clientes",
+        json={
+            "razon_social": "  Empresa SAC  ",
+            "ruc": " 20123456789 ",
+            "direccion": "  Av. Giraldez 123, Huancayo  ",
+            "correo": "  nuevo@empresa.com  ",
+            "telefono": "   ",
+        },
+    )
+
+    assert respuesta.status_code == 200
+    assert conn.cursors[3].params == (
+        "Empresa SAC",
+        "20123456789",
+        "Av. Giraldez 123, Huancayo",
+        "nuevo@empresa.com",
+        None,
+    )
+    assert conn.commits == 1
+
+
+def test_actualizar_cliente_rechaza_telefono_invalido(client: TestClient) -> None:
+    conn = use_connection([])
+
+    respuesta = client.put(
+        "/api/v1/clientes/5",
+        json={
+            "razon_social": "Empresa SAC",
+            "direccion": "Av. Giraldez 123, Huancayo",
+            "correo": "mismo@empresa.com",
+            "telefono": "898877665",
+            "estado": True,
+        },
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == (
+        "El teléfono debe tener 9 dígitos numéricos e iniciar con 9."
+    )
+    assert conn.cursors == []
+    assert conn.commits == 0
 
 
 @pytest.mark.parametrize("rol", ["ADMIN", "SUPERVISOR"])
@@ -959,7 +1135,18 @@ def test_registrar_empleado_permitido_para_gestion(
     rol: str,
 ) -> None:
     correo = f"{rol.lower()}@ecohuancayo.pe"
-    conn = use_connection([usuario(correo=correo, rol=rol)], [], [])
+    conn = use_connection(
+        [usuario(correo=correo, rol=rol)],
+        [],
+        [
+            {
+                "catalogos": {
+                    "cargos": [{"id": 2, "nombre": "Operador", "estado": "Activo"}]
+                }
+            }
+        ],
+        [],
+    )
     token = create_access_token(correo, {"rol": rol})
 
     respuesta = client.post(
@@ -976,8 +1163,9 @@ def test_registrar_empleado_permitido_para_gestion(
 
     assert respuesta.status_code == 200
     assert conn.cursors[1].query == "SELECT * FROM fn_listar_empleados()"
-    assert conn.cursors[2].query == "CALL sp_registrar_empleado(%s, %s, %s, %s, %s)"
-    assert conn.cursors[2].params == (
+    assert conn.cursors[2].query == "SELECT fn_listar_catalogos() AS catalogos"
+    assert conn.cursors[3].query == "CALL sp_registrar_empleado(%s, %s, %s, %s, %s)"
+    assert conn.cursors[3].params == (
         "Ana",
         "Pérez",
         "70123456",
@@ -1394,16 +1582,19 @@ def test_registrar_empleado_rechaza_dni_duplicado(client: TestClient) -> None:
 @pytest.mark.parametrize(
     "campo, valor, mensaje",
     [
+        ("dni", "", "El DNI es obligatorio."),
         ("dni", "1234567a", "El DNI debe tener exactamente 8 dígitos."),
+        ("nombres", "   ", "Los nombres son obligatorios."),
         (
             "nombres",
             "Ana 123",
-            "Los nombres no pueden estar vacíos ni contener números.",
+            "Los nombres no pueden contener números.",
         ),
+        ("apellidos", "   ", "Los apellidos son obligatorios."),
         (
             "apellidos",
             "Pérez 4",
-            "Los apellidos no pueden estar vacíos ni contener números.",
+            "Los apellidos no pueden contener números.",
         ),
     ],
 )
@@ -1436,6 +1627,217 @@ def test_registrar_empleado_rechaza_datos_invalidos(
     assert conn.cursors[1].query == "SELECT * FROM fn_listar_empleados()"
     assert len(conn.cursors) == 2
     assert conn.commits == 0
+
+
+@pytest.mark.parametrize(
+    "telefono",
+    ["99887766", "898877665", "99887766a", "998 877 665"],
+)
+def test_registrar_empleado_rechaza_telefono_invalido(
+    client: TestClient,
+    telefono: str,
+) -> None:
+    correo = "admin@ecohuancayo.pe"
+    conn = use_connection([usuario(correo=correo)], [])
+    token = create_access_token(correo)
+
+    respuesta = client.post(
+        "/api/v1/empleados",
+        json={
+            "nombres": "Ana",
+            "apellidos": "Pérez",
+            "dni": "70123456",
+            "telefono": telefono,
+            "id_cargo": 2,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == (
+        "El teléfono debe tener 9 dígitos numéricos e iniciar con 9."
+    )
+    assert len(conn.cursors) == 2
+    assert conn.commits == 0
+
+
+def test_registrar_empleado_limpia_espacios_y_normaliza_telefono(
+    client: TestClient,
+) -> None:
+    correo = "admin@ecohuancayo.pe"
+    conn = use_connection(
+        [usuario(correo=correo)],
+        [],
+        [
+            {
+                "catalogos": {
+                    "cargos": [{"id": 2, "nombre": "Operador", "estado": "Activo"}]
+                }
+            }
+        ],
+        [],
+    )
+    token = create_access_token(correo)
+
+    respuesta = client.post(
+        "/api/v1/empleados",
+        json={
+            "nombres": "  Ana  ",
+            "apellidos": "  Pérez  ",
+            "dni": " 70123456 ",
+            "telefono": "   ",
+            "id_cargo": 2,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 200
+    assert conn.cursors[3].params == (
+        "Ana",
+        "Pérez",
+        "70123456",
+        None,
+        2,
+    )
+    assert conn.commits == 1
+
+
+@pytest.mark.parametrize(
+    "id_cargo, cargos, mensaje",
+    [
+        (2, [], "El cargo seleccionado no existe."),
+        (
+            2,
+            [{"id": 2, "nombre": "Operador", "estado": "Inactivo"}],
+            "El cargo seleccionado no está activo.",
+        ),
+    ],
+)
+def test_registrar_empleado_rechaza_cargo_inexistente_o_inactivo(
+    client: TestClient,
+    id_cargo: int,
+    cargos: list[dict[str, Any]],
+    mensaje: str,
+) -> None:
+    correo = "admin@ecohuancayo.pe"
+    conn = use_connection(
+        [usuario(correo=correo)],
+        [],
+        [{"catalogos": {"cargos": cargos}}],
+    )
+    token = create_access_token(correo)
+
+    respuesta = client.post(
+        "/api/v1/empleados",
+        json={
+            "nombres": "Ana",
+            "apellidos": "Pérez",
+            "dni": "70123456",
+            "telefono": "998877665",
+            "id_cargo": id_cargo,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == mensaje
+    assert conn.cursors[2].query == "SELECT fn_listar_catalogos() AS catalogos"
+    assert len(conn.cursors) == 3
+    assert conn.commits == 0
+
+
+def test_registrar_empleado_rechaza_cargo_no_seleccionado(
+    client: TestClient,
+) -> None:
+    correo = "admin@ecohuancayo.pe"
+    conn = use_connection([usuario(correo=correo)], [])
+    token = create_access_token(correo)
+
+    respuesta = client.post(
+        "/api/v1/empleados",
+        json={
+            "nombres": "Ana",
+            "apellidos": "Pérez",
+            "dni": "70123456",
+            "telefono": "998877665",
+            "id_cargo": 0,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == "Selecciona un cargo."
+    assert len(conn.cursors) == 2
+    assert conn.commits == 0
+
+
+def test_asignar_cargo_valido(client: TestClient) -> None:
+    conn = use_connection(
+        [usuario()],
+        [
+            {
+                "catalogos": {
+                    "cargos": [{"id": 3, "nombre": "Operador", "estado": "Activo"}]
+                }
+            }
+        ],
+        [],
+    )
+    token = create_access_token("admin@ecohuancayo.pe")
+
+    respuesta = client.post(
+        "/api/v1/empleados/5/cargo",
+        json={"id_cargo": 3},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"mensaje": "Cargo asignado correctamente"}
+    assert conn.cursors[1].query == "SELECT fn_listar_catalogos() AS catalogos"
+    assert conn.cursors[2].query == "CALL sp_asignar_cargo_empleado(%s, %s)"
+    assert conn.cursors[2].params == (5, 3)
+    assert conn.commits == 1
+
+
+@pytest.mark.parametrize(
+    "id_cargo, cargos, mensaje",
+    [
+        (0, [], "Selecciona un cargo."),
+        (3, [], "El cargo seleccionado no existe."),
+        (
+            3,
+            [{"id": 3, "nombre": "Operador", "activo": False}],
+            "El cargo seleccionado no está activo.",
+        ),
+    ],
+)
+def test_asignar_cargo_rechaza_cargo_invalido(
+    client: TestClient,
+    id_cargo: int,
+    cargos: list[dict[str, Any]],
+    mensaje: str,
+) -> None:
+    conn = use_connection(
+        [usuario()],
+        [{"catalogos": {"cargos": cargos}}],
+    )
+    token = create_access_token("admin@ecohuancayo.pe")
+
+    respuesta = client.post(
+        "/api/v1/empleados/5/cargo",
+        json={"id_cargo": id_cargo},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["detail"] == mensaje
+    assert conn.commits == 0
+
+    if id_cargo <= 0:
+        assert len(conn.cursors) == 1
+    else:
+        assert conn.cursors[1].query == "SELECT fn_listar_catalogos() AS catalogos"
+        assert len(conn.cursors) == 2
 
 
 def test_historial_recojos_empleado(client: TestClient) -> None:
