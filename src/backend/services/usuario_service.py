@@ -48,16 +48,38 @@ def _validar_correo_interno(conn: Connection[Any], correo: str) -> None:
             )
 
 
+def _clave_orden_usuario(fila: dict[str, Any]) -> tuple[str, int]:
+    """Ordena por fecha de creación y luego por ID, ambos descendentes."""
+    fecha = fila.get("fecha_creacion")
+    texto_fecha = fecha.isoformat() if hasattr(fecha, "isoformat") else str(fecha or "")
+    return (texto_fecha, int(fila.get("id_usuario") or 0))
+
+
 def listar_paginado(
     conn: Connection[Any],
     busqueda: str,
     pagina: int,
     tamanio_pagina: int,
 ) -> dict[str, Any]:
-    filas = usuario_repo.listar_usuarios_paginado(
-        conn, busqueda, pagina, tamanio_pagina
-    )
-    return construir_respuesta_paginada(filas, pagina, tamanio_pagina)
+    filas = usuario_repo.listar_usuarios(conn)
+    texto = busqueda.strip().casefold()
+    if texto:
+        filas = [
+            fila
+            for fila in filas
+            if texto in str(fila.get("nombre_completo") or "").casefold()
+            or texto in str(fila.get("correo") or "").casefold()
+            or texto in str(fila.get("dni") or "").casefold()
+        ]
+
+    filas = sorted(filas, key=_clave_orden_usuario, reverse=True)
+    total = len(filas)
+    inicio = (pagina - 1) * tamanio_pagina
+    items = [
+        {**fila, "total_registros": total}
+        for fila in filas[inicio : inicio + tamanio_pagina]
+    ]
+    return construir_respuesta_paginada(items, pagina, tamanio_pagina)
 
 
 def registrar(conn: Connection[Any], data: UsuarioCreate) -> None:

@@ -188,6 +188,11 @@ def listar_paginado(
             or texto in str(fila.get("cargo_actual") or "").casefold()
         ]
 
+    filas = sorted(
+        filas,
+        key=lambda fila: int(fila.get("id_empleado") or 0),
+        reverse=True,
+    )
     total = len(filas)
     inicio = (pagina - 1) * tamanio_pagina
     items = [
