@@ -12,6 +12,13 @@ from ..schemas.cliente_schema import ClienteCreate, ClienteUpdate
 
 RUC_REGEX = re.compile(r"^\d{11}$")
 TELEFONO_REGEX = re.compile(r"^9\d{8}$")
+# Formato completo `usuario@dominio.extensión`. Se rechaza la extensión
+# incompleta `.co` (por ejemplo `usuario@gmail.co`) y se aceptan extensiones
+# de dos letras como `.pe`.
+CORREO_REGEX = re.compile(
+    r"^(?!.*\.co$)[^\s@]+@[^\s@]+\.[^\s@]{2,}$",
+    re.IGNORECASE,
+)
 
 DOMINIO_INTERNO = "@ecohuancayo.pe"
 
@@ -21,6 +28,8 @@ MENSAJE_RUC_OBLIGATORIO = "El RUC es obligatorio."
 MENSAJE_RUC_SOLO_DIGITOS = "El RUC solo debe contener dígitos."
 MENSAJE_RUC_INVALIDO = "El RUC debe tener exactamente 11 dígitos numéricos."
 MENSAJE_RUC_DUPLICADO = "Ya existe un cliente registrado con ese RUC."
+MENSAJE_CORREO_OBLIGATORIO = "El correo electrónico es obligatorio."
+MENSAJE_CORREO_INVALIDO = "Ingresa un correo electrónico válido."
 MENSAJE_TELEFONO_INVALIDO = (
     "El teléfono debe tener 9 dígitos numéricos e iniciar con 9."
 )
@@ -76,16 +85,29 @@ def _validar_telefono(valor: str | None) -> str | None:
     return telefono
 
 
-def _validar_correo(
+def _validar_formato_correo(valor: str | None) -> str:
+    """Valida el correo obligatorio y devuelve su valor normalizado."""
+    correo = (valor or "").strip()
+    if not correo:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MENSAJE_CORREO_OBLIGATORIO,
+        )
+    if not CORREO_REGEX.fullmatch(correo):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MENSAJE_CORREO_INVALIDO,
+        )
+    return correo
+
+
+def _validar_correo_disponible(
     conn: Connection[Any],
-    correo: str | None,
+    correo: str,
     id_cliente_excluido: int | None = None,
 ) -> None:
     """Rechaza el dominio interno y correos ya usados por clientes o usuarios."""
-    if correo is None or not str(correo).strip():
-        return
-
-    normalizado = str(correo).strip().casefold()
+    normalizado = correo.strip().casefold()
     if normalizado.endswith(DOMINIO_INTERNO):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -139,14 +161,15 @@ def registrar(conn: Connection[Any], data: ClienteCreate) -> None:
     _validar_requerido(data.direccion, MENSAJE_DIRECCION_OBLIGATORIA)
     ruc = _validar_ruc(data.ruc)
     telefono = _validar_telefono(data.telefono)
-    _validar_correo(conn, data.correo)
+    correo = _validar_formato_correo(data.correo)
+    _validar_correo_disponible(conn, correo)
     _validar_ruc_duplicado(conn, ruc)
     cliente_repo.registrar_cliente(
         conn,
         data.razon_social,
         ruc,
         data.direccion,
-        data.correo,
+        correo,
         telefono,
     )
 
@@ -159,13 +182,14 @@ def actualizar(
     _validar_requerido(data.razon_social, MENSAJE_RAZON_SOCIAL_OBLIGATORIA)
     _validar_requerido(data.direccion, MENSAJE_DIRECCION_OBLIGATORIA)
     telefono = _validar_telefono(data.telefono)
-    _validar_correo(conn, data.correo, id_cliente)
+    correo = _validar_formato_correo(data.correo)
+    _validar_correo_disponible(conn, correo, id_cliente)
     cliente_repo.actualizar_cliente(
         conn,
         id_cliente,
         data.razon_social,
         data.direccion,
-        data.correo,
+        correo,
         telefono,
         data.estado,
     )
