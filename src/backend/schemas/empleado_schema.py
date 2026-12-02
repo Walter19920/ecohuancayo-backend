@@ -2,7 +2,20 @@
 
 from datetime import date, time
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, field_validator
+
+
+def _limpiar_obligatorio(valor: object) -> str:
+    """Recorta espacios y conserva una cadena vacía para validarla en el servicio."""
+    return "" if valor is None else str(valor).strip()
+
+
+def _limpiar_opcional(valor: object) -> str | None:
+    """Recorta espacios y normaliza los valores vacíos a ``None``."""
+    if valor is None:
+        return None
+    texto = str(valor).strip()
+    return texto or None
 
 
 class EmpleadoOut(BaseModel):
@@ -18,11 +31,21 @@ class EmpleadoOut(BaseModel):
 
 
 class EmpleadoCreate(BaseModel):
-    nombres: str = Field(min_length=1)
-    apellidos: str = Field(min_length=1)
-    dni: str = Field(min_length=8, max_length=8)
+    nombres: str
+    apellidos: str
+    dni: str
     telefono: str | None = None
     id_cargo: int
+
+    @field_validator("nombres", "apellidos", "dni", mode="before")
+    @classmethod
+    def limpiar_obligatorios(cls, valor: object) -> str:
+        return _limpiar_obligatorio(valor)
+
+    @field_validator("telefono", mode="before")
+    @classmethod
+    def limpiar_opcional(cls, valor: object) -> str | None:
+        return _limpiar_opcional(valor)
 
 
 class CargoAsignacion(BaseModel):

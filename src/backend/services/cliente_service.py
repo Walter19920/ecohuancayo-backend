@@ -1,5 +1,6 @@
 """Reglas de negocio de clientes."""
 
+import re
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -9,12 +10,70 @@ from ..core.paginacion import construir_respuesta_paginada
 from ..repositories import cliente_repo, usuario_repo
 from ..schemas.cliente_schema import ClienteCreate, ClienteUpdate
 
+RUC_REGEX = re.compile(r"^\d{11}$")
+TELEFONO_REGEX = re.compile(r"^9\d{8}$")
+
 DOMINIO_INTERNO = "@ecohuancayo.pe"
+
+MENSAJE_RAZON_SOCIAL_OBLIGATORIA = "La razón social es obligatoria."
+MENSAJE_DIRECCION_OBLIGATORIA = "La dirección es obligatoria."
+MENSAJE_RUC_OBLIGATORIO = "El RUC es obligatorio."
+MENSAJE_RUC_SOLO_DIGITOS = "El RUC solo debe contener dígitos."
+MENSAJE_RUC_INVALIDO = "El RUC debe tener exactamente 11 dígitos numéricos."
+MENSAJE_RUC_DUPLICADO = "Ya existe un cliente registrado con ese RUC."
+MENSAJE_TELEFONO_INVALIDO = (
+    "El teléfono debe tener 9 dígitos numéricos e iniciar con 9."
+)
 MENSAJE_DOMINIO_RESERVADO = (
     "El correo @ecohuancayo.pe está reservado para usuarios internos."
 )
 MENSAJE_CLIENTE_DUPLICADO = "El correo ya pertenece a otro cliente."
 MENSAJE_USUARIO_DUPLICADO = "El correo ya pertenece a un usuario del sistema."
+
+
+def _validar_requerido(valor: str | None, mensaje: str) -> None:
+    """Rechaza valores ausentes o compuestos únicamente por espacios."""
+    if valor is None or not str(valor).strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=mensaje,
+        )
+
+
+def _validar_ruc(valor: str | None) -> str:
+    """Valida y normaliza el RUC: exactamente 11 dígitos numéricos."""
+    ruc = (valor or "").strip()
+    if not ruc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MENSAJE_RUC_OBLIGATORIO,
+        )
+    if not ruc.isdigit():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MENSAJE_RUC_SOLO_DIGITOS,
+        )
+    if not RUC_REGEX.fullmatch(ruc):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MENSAJE_RUC_INVALIDO,
+        )
+    return ruc
+
+
+def _validar_telefono(valor: str | None) -> str | None:
+    """Valida el teléfono opcional: 9 dígitos iniciando en 9."""
+    if valor is None:
+        return None
+    telefono = str(valor).strip()
+    if not telefono:
+        return None
+    if not TELEFONO_REGEX.fullmatch(telefono):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=MENSAJE_TELEFONO_INVALIDO,
+        )
+    return telefono
 
 
 def _validar_correo(
@@ -53,6 +112,16 @@ def _validar_correo(
             )
 
 
+def _validar_ruc_duplicado(conn: Connection[Any], ruc: str) -> None:
+    """Rechaza un RUC ya registrado por otro cliente."""
+    for fila in cliente_repo.listar_clientes(conn, ""):
+        if str(fila.get("ruc") or "").strip() == ruc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=MENSAJE_RUC_DUPLICADO,
+            )
+
+
 def listar_paginado(
     conn: Connection[Any],
     busqueda: str,
@@ -66,14 +135,19 @@ def listar_paginado(
 
 
 def registrar(conn: Connection[Any], data: ClienteCreate) -> None:
+    _validar_requerido(data.razon_social, MENSAJE_RAZON_SOCIAL_OBLIGATORIA)
+    _validar_requerido(data.direccion, MENSAJE_DIRECCION_OBLIGATORIA)
+    ruc = _validar_ruc(data.ruc)
+    telefono = _validar_telefono(data.telefono)
     _validar_correo(conn, data.correo)
+    _validar_ruc_duplicado(conn, ruc)
     cliente_repo.registrar_cliente(
         conn,
         data.razon_social,
-        data.ruc,
+        ruc,
         data.direccion,
         data.correo,
-        data.telefono,
+        telefono,
     )
 
 
@@ -82,6 +156,9 @@ def actualizar(
     id_cliente: int,
     data: ClienteUpdate,
 ) -> None:
+    _validar_requerido(data.razon_social, MENSAJE_RAZON_SOCIAL_OBLIGATORIA)
+    _validar_requerido(data.direccion, MENSAJE_DIRECCION_OBLIGATORIA)
+    telefono = _validar_telefono(data.telefono)
     _validar_correo(conn, data.correo, id_cliente)
     cliente_repo.actualizar_cliente(
         conn,
@@ -89,6 +166,6 @@ def actualizar(
         data.razon_social,
         data.direccion,
         data.correo,
-        data.telefono,
+        telefono,
         data.estado,
     )
